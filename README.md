@@ -82,6 +82,33 @@ for await (const textPart of result.textStream) {
 }
 ```
 
+## Image Input
+
+Use a vision-capable model with a user message containing an AI SDK `image` part. This works with both `generateText` and `streamText`.
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { generateText } from 'ai';
+import { gmicloud } from '@gmicloud/ai-sdk-provider';
+
+const { text } = await generateText({
+  model: gmicloud('Qwen/Qwen3.5-35B-A3B'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Describe this product photo in one sentence.' },
+        { type: 'image', image: await readFile('./product.jpg'), mediaType: 'image/jpeg' },
+      ],
+    },
+  ],
+});
+
+console.log(text);
+```
+
+Image parts also accept Base64 data URLs and publicly accessible HTTP(S) URLs. GMI Cloud retrieves hosted images directly. Supported formats and input limits depend on the model.
+
 ## Tool Calling
 
 Function tools are mapped to GMI Cloud's OpenAI-compatible `tools` and `tool_choice` request fields:
@@ -165,7 +192,9 @@ The table below lists the provider capabilities implemented by this package. Mod
 
 | Model | Image Input | Object Generation | Tool Usage | Tool Streaming |
 | --- | --- | --- | --- | --- |
-| `zai-org/GLM-5.1-FP8` | Not enabled | Supported through JSON mode | Supported | Supported |
+| `zai-org/GLM-5.1-FP8` | — | Supported through JSON mode | Supported | Supported |
+
+Image input is available on vision-capable models such as `Qwen/Qwen3.5-35B-A3B`.
 
 This provider does not currently implement embedding models, image generation models, or reranking models. Those should be added only after the corresponding GMI Cloud API contracts are verified.
 

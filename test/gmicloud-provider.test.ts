@@ -6,7 +6,7 @@ import {
   type LanguageModelV3StreamPart,
 } from '@ai-sdk/provider';
 import { generateText, streamText } from 'ai';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createGmicloud } from '../src/index.js';
 
@@ -477,8 +477,74 @@ describe('GMI Cloud provider', () => {
     });
   });
 
-  it('rejects file inputs until multimodal support is verified', async () => {
-    const fetchMock: typeof fetch = async () => jsonResponse({});
+  it('maps inline bytes and hosted images in order through generateText', async () => {
+    const imageUrl = new URL('https://example.com/Preview.png?signature=ExampleValue');
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        choices: [{ message: { content: 'Two images.' }, finish_reason: 'stop' }],
+      }),
+    );
+
+    const result = await generateText({
+      model: createModel(fetchMock),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Compare this image' },
+            { type: 'image', image: new Uint8Array([1, 2, 3]), mediaType: 'image/png' },
+            { type: 'text', text: 'with this image' },
+            { type: 'image', image: imageUrl },
+          ],
+        },
+      ],
+      experimental_download: async assets => {
+        expect(assets).toEqual([
+          expect.objectContaining({ url: imageUrl, isUrlSupportedByModel: true }),
+        ]);
+        return assets.map(() => null);
+      },
+    });
+
+    expect(result.text).toBe('Two images.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Compare this image' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
+          { type: 'text', text: 'with this image' },
+          { type: 'image_url', image_url: { url: imageUrl.href } },
+        ],
+      },
+    ]);
+  });
+
+  it('streams text for a Base64 data URL without re-encoding the image', async () => {
+    const image = 'data:image/png;base64,AQID';
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      eventStreamResponse([
+        JSON.stringify({ choices: [{ delta: { content: 'Image received.' } }] }),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+        '[DONE]',
+      ]),
+    );
+
+    const result = streamText({
+      model: createModel(fetchMock),
+      messages: [{ role: 'user', content: [{ type: 'image', image }] }],
+    });
+
+    expect(await result.text).toBe('Image received.');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      stream: true,
+      messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: image } }] }],
+    });
+  });
+
+  it('rejects non-image files before sending the request', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({}));
 
     await expect(
       createModel(fetchMock).doGenerate(
@@ -490,7 +556,7 @@ describe('GMI Cloud provider', () => {
                 {
                   type: 'file',
                   data: 'abc',
-                  mediaType: 'image/png',
+                  mediaType: 'application/pdf',
                 },
               ],
             },
@@ -498,5 +564,21 @@ describe('GMI Cloud provider', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(UnsupportedFunctionalityError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-public image URLs before contacting GMI Cloud', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({}));
+
+    await expect(
+      generateText({
+        model: createModel(fetchMock),
+        messages: [
+          { role: 'user', content: [{ type: 'image', image: new URL('http://localhost/a.png') }] },
+        ],
+      }),
+    ).rejects.toThrow('hostname localhost is not allowed');
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

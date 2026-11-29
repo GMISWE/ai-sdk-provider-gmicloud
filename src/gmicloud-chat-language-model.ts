@@ -56,7 +56,7 @@ type StreamToolState = {
 
 export class GmicloudChatLanguageModel implements LanguageModelV3 {
   readonly specificationVersion = 'v3';
-  readonly supportedUrls = {};
+  readonly supportedUrls = { 'image/*': [/^https?:\/\//, /^data:image\//] };
   readonly provider: string;
   readonly modelId: string;
 
