@@ -521,8 +521,10 @@ describe('GMI Cloud provider', () => {
     ]);
   });
 
-  it('streams text for a Base64 data URL without re-encoding the image', async () => {
-    const image = 'data:image/png;base64,AQID';
+  it.each([
+    ['a Base64 data URL', 'data:image/png;base64,AQID'],
+    ['a hosted HTTPS URL', new URL('https://example.com/Preview.png?signature=ExampleValue')],
+  ])('streams text for %s and preserves the original URL', async (_label, image) => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       eventStreamResponse([
         JSON.stringify({ choices: [{ delta: { content: 'Image received.' } }] }),
@@ -534,12 +536,16 @@ describe('GMI Cloud provider', () => {
     const result = streamText({
       model: createModel(fetchMock),
       messages: [{ role: 'user', content: [{ type: 'image', image }] }],
+      experimental_download: async assets => {
+        expect(assets).toEqual([{ url: new URL(image), isUrlSupportedByModel: true }]);
+        return [null];
+      },
     });
 
     expect(await result.text).toBe('Image received.');
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
       stream: true,
-      messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: image } }] }],
+      messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: String(image) } }] }],
     });
   });
 
