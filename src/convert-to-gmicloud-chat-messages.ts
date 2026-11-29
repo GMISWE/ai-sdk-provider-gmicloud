@@ -1,11 +1,34 @@
 import {
   UnsupportedFunctionalityError,
   type JSONValue,
+  type LanguageModelV3FilePart,
   type LanguageModelV3Prompt,
   type LanguageModelV3ToolResultOutput,
 } from '@ai-sdk/provider';
+import { convertToBase64, validateDownloadUrl } from '@ai-sdk/provider-utils';
 
-import type { GmicloudChatMessage, GmicloudToolCall } from './gmicloud-types.js';
+import type { GmicloudChatMessage, GmicloudImageContent, GmicloudToolCall } from './gmicloud-types.js';
+
+function convertImagePart({ data, mediaType }: LanguageModelV3FilePart): GmicloudImageContent {
+  if (!mediaType.startsWith('image/')) {
+    throw new UnsupportedFunctionalityError({ functionality: `File inputs of type ${mediaType}` });
+  }
+
+  if (data instanceof URL) {
+    const url = data.href;
+    validateDownloadUrl(url);
+    return { type: 'image_url', image_url: { url } };
+  }
+
+  if (mediaType === 'image/*') {
+    throw new UnsupportedFunctionalityError({ functionality: 'Inline images without a MIME type' });
+  }
+
+  return {
+    type: 'image_url',
+    image_url: { url: `data:${mediaType};base64,${convertToBase64(data)}` },
+  };
+}
 
 function stringifyToolOutput(output: LanguageModelV3ToolResultOutput): string {
   switch (output.type) {
@@ -41,22 +64,17 @@ export function convertToGmicloudChatMessages(prompt: LanguageModelV3Prompt): Gm
       }
 
       case 'user': {
-        const content: string[] = [];
-
-        for (const part of message.content) {
-          switch (part.type) {
-            case 'text':
-              content.push(part.text);
-              break;
-            case 'file':
-              throw new UnsupportedFunctionalityError({
-                functionality:
-                  'File and image prompt parts are not enabled in the GMI Cloud provider yet.',
-              });
-          }
+        if (message.content.every(part => part.type === 'text')) {
+          messages.push({ role: 'user', content: message.content.map(part => part.text).join('') });
+          break;
         }
 
-        messages.push({ role: 'user', content: content.join('') });
+        messages.push({
+          role: 'user',
+          content: message.content.map(part =>
+            part.type === 'text' ? { type: 'text', text: part.text } : convertImagePart(part),
+          ),
+        });
         break;
       }
 
