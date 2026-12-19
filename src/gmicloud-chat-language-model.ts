@@ -80,12 +80,19 @@ export class GmicloudChatLanguageModel implements LanguageModelV3 {
         headers: options.headers,
       });
 
-    const choice = response.choices[0];
+    const choice = response.choices?.[0];
 
     if (choice == null) {
       throw new InvalidResponseDataError({
         data: response,
         message: 'GMI Cloud API response did not include a completion choice.',
+      });
+    }
+
+    if (choice.message == null) {
+      throw new InvalidResponseDataError({
+        data: response,
+        message: 'GMI Cloud API response did not include a completion message.',
       });
     }
 
