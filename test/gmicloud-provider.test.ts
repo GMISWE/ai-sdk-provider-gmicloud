@@ -460,6 +460,92 @@ describe('GMI Cloud provider', () => {
     ]);
   });
 
+  it('keeps tool call arguments streamed before the tool name', async () => {
+    const fetchMock: typeof fetch = async () =>
+      eventStreamResponse([
+        JSON.stringify({
+          choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"city"' } }] } }],
+        }),
+        JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_1',
+                    type: 'function',
+                    function: { name: 'get_weather', arguments: ':"San Francisco"}' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+        '[DONE]',
+      ]);
+
+    const result = await createModel(fetchMock).doStream(baseOptions());
+    const parts = await collectStream(result.stream);
+
+    expect(parts.filter(part => part.type.startsWith('tool-'))).toEqual([
+      { type: 'tool-input-start', id: 'call_1', toolName: 'get_weather' },
+      { type: 'tool-input-delta', id: 'call_1', delta: '{"city"' },
+      { type: 'tool-input-delta', id: 'call_1', delta: ':"San Francisco"}' },
+      { type: 'tool-input-end', id: 'call_1' },
+      {
+        type: 'tool-call',
+        toolCallId: 'call_1',
+        toolName: 'get_weather',
+        input: '{"city":"San Francisco"}',
+      },
+    ]);
+  });
+
+  it('generates an id for a streamed tool call that has none', async () => {
+    const fetchMock: typeof fetch = async () =>
+      eventStreamResponse([
+        JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    type: 'function',
+                    function: { name: 'get_weather', arguments: '{"city":"San Francisco"}' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+        '[DONE]',
+      ]);
+
+    const result = await createModel(fetchMock).doStream(baseOptions());
+    const parts = await collectStream(result.stream);
+    const toolParts = parts.filter(part => part.type.startsWith('tool-'));
+
+    expect(toolParts).toEqual([
+      { type: 'tool-input-start', id: expect.any(String), toolName: 'get_weather' },
+      { type: 'tool-input-delta', id: expect.any(String), delta: '{"city":"San Francisco"}' },
+      { type: 'tool-input-end', id: expect.any(String) },
+      {
+        type: 'tool-call',
+        toolCallId: expect.any(String),
+        toolName: 'get_weather',
+        input: '{"city":"San Francisco"}',
+      },
+    ]);
+    const ids = toolParts.map(part =>
+      part.type === 'tool-call' ? part.toolCallId : 'id' in part ? part.id : undefined,
+    );
+    expect(new Set(ids).size).toBe(1);
+  });
+
   it('maps HTTP errors to APICallError', async () => {
     const fetchMock: typeof fetch = async () =>
       jsonResponse(
