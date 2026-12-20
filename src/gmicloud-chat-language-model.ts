@@ -235,6 +235,7 @@ export class GmicloudChatLanguageModel implements LanguageModelV3 {
     const textId = this.config.generateId();
     const reasoningId = this.config.generateId();
     const toolStates = new Map<number, StreamToolState>();
+    const generateId = this.config.generateId;
     let textStarted = false;
     let textEnded = false;
     let reasoningStarted = false;
@@ -373,16 +374,25 @@ export class GmicloudChatLanguageModel implements LanguageModelV3 {
             ended: false,
           };
 
-          toolState.id = toolCallDelta.id ?? toolState.id;
+          toolState.id = toolState.id ?? toolCallDelta.id;
           toolState.toolName = toolCallDelta.function?.name ?? toolState.toolName;
 
-          if (!toolState.started && toolState.id != null && toolState.toolName != null) {
+          if (!toolState.started && toolState.toolName != null) {
+            toolState.id = toolState.id ?? generateId();
             controller.enqueue({
               type: 'tool-input-start',
               id: toolState.id,
               toolName: toolState.toolName,
             });
             toolState.started = true;
+
+            if (toolState.input.length > 0) {
+              controller.enqueue({
+                type: 'tool-input-delta',
+                id: toolState.id,
+                delta: toolState.input,
+              });
+            }
           }
 
           if (toolCallDelta.function?.arguments != null) {
