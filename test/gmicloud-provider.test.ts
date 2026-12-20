@@ -1,5 +1,6 @@
 import {
   APICallError,
+  InvalidResponseDataError,
   UnsupportedFunctionalityError,
   type LanguageModelV3,
   type LanguageModelV3CallOptions,
@@ -474,6 +475,33 @@ describe('GMI Cloud provider', () => {
       message: 'Rate limit exceeded',
       statusCode: 429,
       isRetryable: true,
+    });
+  });
+
+  it('reports a response without choices as invalid response data', async () => {
+    for (const body of [{}, { choices: null }]) {
+      const fetchMock: typeof fetch = async () => jsonResponse(body);
+
+      await expect(createModel(fetchMock).doGenerate(baseOptions())).rejects.toBeInstanceOf(
+        InvalidResponseDataError,
+      );
+      await expect(createModel(fetchMock).doGenerate(baseOptions())).rejects.toMatchObject({
+        message: 'GMI Cloud API response did not include a completion choice.',
+        data: body,
+      });
+    }
+  });
+
+  it('reports a completion choice without a message as invalid response data', async () => {
+    const body = { choices: [{ finish_reason: 'stop' }] };
+    const fetchMock: typeof fetch = async () => jsonResponse(body);
+
+    await expect(createModel(fetchMock).doGenerate(baseOptions())).rejects.toBeInstanceOf(
+      InvalidResponseDataError,
+    );
+    await expect(createModel(fetchMock).doGenerate(baseOptions())).rejects.toMatchObject({
+      message: 'GMI Cloud API response did not include a completion message.',
+      data: body,
     });
   });
 
