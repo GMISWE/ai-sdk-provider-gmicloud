@@ -477,6 +477,77 @@ describe('GMI Cloud provider', () => {
     });
   });
 
+  describe.each(['doGenerate', 'doStream'] as const)('%s HTTP errors', method => {
+    it.each([
+      [408, true],
+      [409, true],
+      [429, true],
+      [500, true],
+      [503, true],
+      [400, false],
+      [401, false],
+      [404, false],
+      [422, false],
+    ] as const)('classifies HTTP %i retryability as %s', async (status, isRetryable) => {
+      const body = { error: { message: 'Request failed', code: 'test_error' } };
+      const model = createModel(async () => jsonResponse(body, { status }));
+
+      await expect(model[method](baseOptions())).rejects.toMatchObject({
+        name: 'AI_APICallError',
+        message: 'Request failed',
+        statusCode: status,
+        isRetryable,
+        url: 'https://api.gmi-serving.com/v1/chat/completions',
+        requestBodyValues: expect.objectContaining({
+          model: 'zai-org/GLM-5.1-FP8',
+          messages: [
+            { role: 'system', content: 'You are helpful.' },
+            { role: 'user', content: 'Hello' },
+          ],
+        }),
+        responseHeaders: expect.objectContaining({ 'x-request-id': 'req_123' }),
+        responseBody: JSON.stringify(body),
+        data: body,
+      });
+    });
+  });
+
+  describe.each(['generateText', 'streamText'] as const)('%s retries', method => {
+    it.each([408, 409])('recovers from HTTP %i before generation starts', async status => {
+      let attempts = 0;
+      const model = createModel(async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse(
+            { error: { message: 'Please retry' } },
+            { status, headers: { 'retry-after-ms': '0' } },
+          );
+        }
+
+        return method === 'generateText'
+          ? jsonResponse({
+              choices: [{ message: { content: 'Recovered.' }, finish_reason: 'stop' }],
+            })
+          : eventStreamResponse([
+              JSON.stringify({ choices: [{ delta: { content: 'Recovered.' } }] }),
+              JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+              '[DONE]',
+            ]);
+      });
+
+      const errors: unknown[] = [];
+      const options = { model, prompt: 'Hello', maxRetries: 1 };
+      const result = method === 'generateText'
+        ? await generateText(options)
+        : streamText({ ...options, onError: event => { errors.push(event.error); } });
+
+      expect(await result.text).toBe('Recovered.');
+      expect(await result.finishReason).toBe('stop');
+      expect(attempts).toBe(2);
+      expect(errors).toEqual([]);
+    });
+  });
+
   it('rejects file inputs until multimodal support is verified', async () => {
     const fetchMock: typeof fetch = async () => jsonResponse({});
 

@@ -169,6 +169,10 @@ The table below lists the provider capabilities implemented by this package. Mod
 
 This provider does not currently implement embedding models, image generation models, or reranking models. Those should be added only after the corresponding GMI Cloud API contracts are verified.
 
+## HTTP Errors and Retries
+
+HTTP errors use the AI SDK's retry classification: status codes 408, 409, 429, and 5xx are retryable. This applies to `generateText` and to `streamText` requests that fail before streaming starts. The AI SDK's `maxRetries` setting controls retries; set it to `0` to disable them.
+
 ## Development
 
 Run the full verification suite:
