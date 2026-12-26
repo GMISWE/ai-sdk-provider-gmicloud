@@ -81,7 +81,6 @@ export async function createApiCallError({
     statusCode: response.status,
     responseHeaders,
     responseBody,
-    isRetryable: response.status === 429 || response.status >= 500,
     data,
   });
 }
