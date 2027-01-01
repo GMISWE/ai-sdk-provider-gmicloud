@@ -30,7 +30,14 @@ function toJsonValue(value: unknown): JSONValue {
   return JSON.parse(JSON.stringify(value)) as JSONValue;
 }
 
-export function convertToGmicloudChatMessages(prompt: LanguageModelV3Prompt): GmicloudChatMessage[] {
+const REASONING_HISTORY_MODELS =
+  /^(deepseek-ai\/deepseek-v|xiaomimimo\/|moonshotai\/|zai-org\/|minimaxai\/)/i;
+
+export function convertToGmicloudChatMessages(
+  prompt: LanguageModelV3Prompt,
+  modelId: string,
+): GmicloudChatMessage[] {
+  const sendReasoning = REASONING_HISTORY_MODELS.test(modelId);
   const messages: GmicloudChatMessage[] = [];
 
   for (const message of prompt) {
@@ -62,6 +69,7 @@ export function convertToGmicloudChatMessages(prompt: LanguageModelV3Prompt): Gm
 
       case 'assistant': {
         const content: string[] = [];
+        const reasoning: string[] = [];
         const toolCalls: GmicloudToolCall[] = [];
 
         for (const part of message.content) {
@@ -86,6 +94,7 @@ export function convertToGmicloudChatMessages(prompt: LanguageModelV3Prompt): Gm
               });
               break;
             case 'reasoning':
+              reasoning.push(part.text);
               break;
             case 'file':
               throw new UnsupportedFunctionalityError({
@@ -104,9 +113,12 @@ export function convertToGmicloudChatMessages(prompt: LanguageModelV3Prompt): Gm
         }
 
         if (content.length > 0 || toolCalls.length > 0) {
+          const reasoningContent = sendReasoning ? reasoning.join('') : '';
+
           messages.push({
             role: 'assistant',
             content: content.length > 0 ? content.join('') : null,
+            ...(reasoningContent.length > 0 ? { reasoning_content: reasoningContent } : {}),
             ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
           });
         }
