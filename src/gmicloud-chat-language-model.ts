@@ -172,7 +172,7 @@ export class GmicloudChatLanguageModel implements LanguageModelV3 {
 
     const args: GmicloudChatCompletionRequest = {
       model: this.modelId,
-      messages: convertToGmicloudChatMessages(options.prompt),
+      messages: convertToGmicloudChatMessages(options.prompt, this.modelId),
       temperature: options.temperature,
       top_p: options.topP,
       max_tokens: options.maxOutputTokens,

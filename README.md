@@ -157,6 +157,8 @@ const reasoning = result.content
   .join('');
 ```
 
+Reasoning parts in assistant messages are sent back as `reasoning_content` for DeepSeek V-series, MiMo, Kimi (`moonshotai/`), GLM (`zai-org/`) and MiniMax models, so keep them in the history you pass to the next call. Other models do not receive them.
+
 If a specific model exposes reasoning only inside text using tags such as `<think>`, you can still use the AI SDK `extractReasoningMiddleware` for that model.
 
 ## Model Capabilities
